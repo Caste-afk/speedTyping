@@ -19,7 +19,17 @@ public class Server {
             "Java è un linguaggio orientato agli oggetti e multipiattaforma.",
             "Il sole tramonta dietro le montagne mentre il vento soffia piano.",
             "Programmare richiede pazienza, logica e tanta pratica quotidiana.",
-            "Nel mezzo del cammin di nostra vita mi ritrovai per una selva oscura."
+            "Nel mezzo del cammin di nostra vita mi ritrovai per una selva oscura.",
+            "Quando l'astronauta guardò la Terra dall'oblò, capì che tutti i confini studiati a scuola da lassù non si vedevano affatto.",
+            "Il drago si svegliò dopo trecento anni di sonno, sbadigliò, guardò il suo tesoro e si chiese se l'oro fosse ancora di moda.",
+            "Alle tre di notte il programmatore trovò finalmente il bug: un punto e virgola che lo fissava innocente da sei lunghissime ore.",
+            "Nelle profondità dell'oceano vivono creature che producono la propria luce, come piccole lanterne accese in un mondo senza sole.",
+            "Il gatto osservò il bicchiere sul bordo del tavolo, poi guardò il suo padrone negli occhi e, con estrema calma, lo spinse giù.",
+            "Nessuna mappa segnava quell'isola, eppure il vecchio capitano giurava di averci bevuto un caffè insieme a un pappagallo filosofo.",
+            "Il segreto di una buona pizza non sta soltanto negli ingredienti, ma nella pazienza di lasciare l'impasto riposare tutta la notte.",
+            "La città del futuro aveva taxi volanti, robot camerieri e ologrammi ovunque, ma trovare parcheggio restava comunque impossibile.",
+            "Ogni stella che vedi stasera ti manda una luce partita molto tempo fa: guardare il cielo è un po' come viaggiare nel passato.",
+            "Il mago aprì il suo antico libro degli incantesimi, soffiò via la polvere e scoprì che qualcuno ci aveva scritto la lista della spesa."
     };
 
     record Result(String player, double wpm, double accuracy, double score) {}

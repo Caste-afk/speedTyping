@@ -1,5 +1,6 @@
 package org.example;
 
+import javafx.animation.PauseTransition;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
@@ -11,11 +12,14 @@ import javafx.scene.text.Font;
 import javafx.scene.text.Text;
 import javafx.scene.text.TextFlow;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 
 import java.io.*;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.util.*;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 
 public class SpeedTypeClient extends Application {
@@ -29,6 +33,13 @@ public class SpeedTypeClient extends Application {
     private boolean typing = false;
     private String sentence = "";
     private int lastSent = -1;
+
+    // modalità offline
+    private boolean offline = false;
+    private Server.Database offlineDb;
+    private PauseTransition offlineTimer; // conto alla rovescia oppure tempo massimo
+    private long roundId, roundStartMs;
+    private Button nextButton;
 
     private final Map<String, ProgressBar> bars = new LinkedHashMap<>();
     private final List<String[]> rankRows = new ArrayList<>();
@@ -50,8 +61,18 @@ public class SpeedTypeClient extends Application {
     public void start(Stage primary) {
         stage = primary;
 
-        hostField = new TextField("localhost");
-        nameField = new TextField();
+        showLogin();
+        stage.show();
+    }
+
+    private void showLogin() {
+        stopOfflineTimer();
+        offline = false;
+        inGame = false;
+        typing = false;
+
+        hostField = new TextField(hostField == null ? "localhost" : hostField.getText());
+        nameField = new TextField(me == null ? "" : me);
         nameField.setPromptText("Il tuo nome (2-15 caratteri)");
         loginError = new Label();
         loginError.setStyle("-fx-text-fill: crimson;");
@@ -60,15 +81,17 @@ public class SpeedTypeClient extends Application {
         enter.setDefaultButton(true);
         enter.setOnAction(e -> connect());
 
+        Button solo = new Button("Gioca offline");
+        solo.setOnAction(e -> startOffline());
+
         VBox box = new VBox(10,
                 new Label("Indirizzo del server (IP del PC che ospita):"), hostField,
                 new Label("Nome giocatore:"), nameField,
-                enter, loginError);
+                new HBox(10, enter, solo), loginError);
         box.setPadding(new Insets(20));
 
         stage.setTitle("SpeedType LAN");
         stage.setScene(new Scene(box, 420, 320));
-        stage.show();
     }
 
     private void connect() {
@@ -90,6 +113,85 @@ public class SpeedTypeClient extends Application {
             client.send("LOGIN", name);
         } catch (IOException ex) {
             loginError.setText("Impossibile connettersi a " + host + ":" + PORT);
+        }
+    }
+
+    // ---------- modalità offline ----------
+
+    private void startOffline() {
+        String name = nameField.getText().trim();
+        if (name.isEmpty()) name = "Giocatore";
+        if (!name.matches("[\\p{L}0-9_]{2,15}")) {
+            loginError.setText("Nome non valido (2-15 caratteri: lettere, numeri, _)");
+            return;
+        }
+        if (net != null) {
+            net.close();
+            net = null;
+        }
+        try {
+            // database separato, per non mescolarsi con la classifica del server
+            if (offlineDb == null) offlineDb = new Server.Database("speedtype-offline.db");
+        } catch (SQLException ex) {
+            loginError.setText("Impossibile aprire il database offline");
+            return;
+        }
+        me = name;
+        offline = true;
+        offlineDb.addPlayer(me);
+        showGame();
+        prepareOfflineRound();
+    }
+
+    private void prepareOfflineRound() {
+        stopOfflineTimer();
+        nextButton.setDisable(true);
+        input.setDisable(true);
+        resultsBox.getChildren().clear();
+        sentenceFlow.getChildren().clear();
+        status.setText("Preparati, si parte tra 3 secondi...");
+
+        offlineTimer = new PauseTransition(Duration.seconds(3));
+        offlineTimer.setOnFinished(e -> startOfflineRound());
+        offlineTimer.play();
+    }
+
+    private void startOfflineRound() {
+        String text = Server.SENTENCES[ThreadLocalRandom.current().nextInt(Server.SENTENCES.length)];
+        roundId = offlineDb.newRound(text);
+        roundStartMs = System.currentTimeMillis();
+        startRound(text, me);
+
+        offlineTimer = new PauseTransition(Duration.millis(Server.ROUND_TIMEOUT_MS));
+        offlineTimer.setOnFinished(e -> endOfflineRound(null));
+        offlineTimer.play();
+    }
+
+    /** typed è null se il tempo è scaduto. */
+    private void endOfflineRound(String typed) {
+        stopOfflineTimer();
+
+        if (typed != null) {
+            // stesso calcolo del server
+            double seconds = Math.max(1.0, (System.currentTimeMillis() - roundStartMs) / 1000.0);
+            double accuracy = 100.0 * correctChars(typed) / sentence.length();
+            double wpm = (sentence.length() / 5.0) / (seconds / 60.0);
+            double score = wpm * accuracy / 100.0;
+
+            offlineDb.saveResults(roundId, List.of(new Server.Result(me, wpm, accuracy, score)));
+            rankRows.add(new String[]{me, Server.fmt(wpm), Server.fmt(accuracy), Server.fmt(score)});
+        }
+
+        for (String row : offlineDb.leaderboard()) topRows.add(row.split("\t"));
+        showResults();
+        nextButton.setDisable(false);
+        nextButton.requestFocus();
+    }
+
+    private void stopOfflineTimer() {
+        if (offlineTimer != null) {
+            offlineTimer.stop();
+            offlineTimer = null;
         }
     }
 
@@ -142,6 +244,14 @@ public class SpeedTypeClient extends Application {
         resultsBox = new VBox(4);
 
         VBox center = new VBox(14, sentenceFlow, input, resultsBox);
+        if (offline) {
+            nextButton = new Button("Nuovo round");
+            nextButton.setDefaultButton(true);
+            nextButton.setOnAction(e -> prepareOfflineRound());
+            Button menu = new Button("Torna al menu");
+            menu.setOnAction(e -> showLogin());
+            center.getChildren().add(new HBox(10, nextButton, menu));
+        }
         center.setPadding(new Insets(20));
 
         playersBox = new VBox(8);
@@ -153,7 +263,7 @@ public class SpeedTypeClient extends Application {
         root.setCenter(center);
         root.setRight(playersBox);
 
-        stage.setTitle("SpeedType LAN - " + me);
+        stage.setTitle((offline ? "SpeedType offline - " : "SpeedType LAN - ") + me);
         stage.setScene(new Scene(root, 900, 520));
     }
 
@@ -190,14 +300,20 @@ public class SpeedTypeClient extends Application {
         int correct = correctChars(newV);
         if (correct != lastSent) {
             lastSent = correct;
-            net.send("PROGRESS", String.valueOf(correct));
+            if (offline) updateBar(me, correct, sentence.length());
+            else net.send("PROGRESS", String.valueOf(correct));
         }
 
         if (newV.length() == sentence.length()) {
             typing = false;
             input.setDisable(true);
-            net.send("FINISH", newV);
-            status.setText("Frase completata! In attesa degli altri...");
+            if (offline) {
+                updateBar(me, sentence.length(), sentence.length());
+                endOfflineRound(newV);
+            } else {
+                net.send("FINISH", newV);
+                status.setText("Frase completata! In attesa degli altri...");
+            }
         }
     }
 
@@ -227,7 +343,8 @@ public class SpeedTypeClient extends Application {
                     + " su " + t[2] + " round"));
         }
 
-        status.setText("Prossimo round a breve...");
+        status.setText(offline ? "Round terminato. Premi Invio per giocarne un altro"
+                : "Prossimo round a breve...");
     }
 
     // ---------- helper UI ----------
