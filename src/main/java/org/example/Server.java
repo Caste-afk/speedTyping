@@ -1,4 +1,5 @@
-import javax.xml.transform.Result;
+package org.example;
+
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
@@ -249,8 +250,10 @@ public class Server {
                 ps.setString(1, sentence);
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
-                    keys.next();
-                    return keys.getLong(1);
+                    if (keys.next()) {
+                        return keys.getLong(1);
+                    }
+                    return -1;
                 }
             } catch (SQLException e) {
                 e.printStackTrace();
